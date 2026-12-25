@@ -1242,7 +1242,7 @@
   }
   registerChart();
 
-  // Кнопка языка рядом с «中».
+  // Один переключатель языка: китайская кнопка автора скрыта, на её месте RU/EN.
   function initToggle() {
     const zh = document.getElementById('lang-btn');
     if (!zh || document.getElementById('lang-btn-ru')) return;
@@ -1256,6 +1256,7 @@
       location.reload();
     });
     zh.after(btn);
+    zh.style.display = 'none';
   }
 
   function start() {
