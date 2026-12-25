@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# garmin-bulk: загрузка всей истории из Garmin Connect (внутри контейнера, от root).
+#
+#   garmin-bulk start [ГОД]   начать загрузку с указанного года (по умолчанию спросит)
+#   garmin-bulk status        состояние: идёт ли загрузка, какие годы готовы, сколько данных в базе
+#   garmin-bulk log           смотреть журнал в реальном времени (выход: Ctrl+C, загрузка продолжится)
+#   garmin-bulk stop          остановить загрузку (позже start продолжит с того же места)
+#   garmin-bulk reset         забыть, какие годы уже загружены (чтобы загрузить заново)
+#
+# Загрузка работает как служба systemd: обрыв связи, закрытое окно SSH и перезагрузка
+# контейнера её не останавливают. Каждый год загружается отдельным куском и повторяется
+# при ошибке. Когда весь период готов, включается постоянная синхронизация.
+
+set -u
+ENV=/etc/garmin-stats-ai/garmin.env
+DATA=/opt/garmin-stats-ai-data
+
+[[ $EUID -eq 0 ]] || { echo "Запустите от root."; exit 1; }
+
+get() { grep -m1 "^$1=" "$ENV" | cut -d= -f2- | sed 's/^"//; s/"$//'; }
+
+start() {
+  local year cur def tdir
+  cur=$(date +%Y)
+  def=$((cur - 1))
+  tdir=$(get TOKEN_DIR)
+  if [[ -z $(ls -A "$tdir" 2>/dev/null) ]]; then
+    echo "Вход в Garmin ещё не выполнен. Сначала выполните: garmin-setup"
+    exit 1
+  fi
+  year=${1:-}
+  if [[ -z $year ]]; then
+    echo "С какого года загружать историю? Чем раньше год, тем дольше загрузка (примерно 5 секунд на каждый день)."
+    echo "Укажите год, с которого вы пользуетесь часами Garmin."
+    read -r -p "Год [$def]: " year
+    year=${year:-$def}
+  fi
+  if ! [[ $year =~ ^[0-9]{4}$ ]] || ((year < 2000 || year > cur)); then
+    echo "Год должен быть числом от 2000 до $cur."
+    exit 1
+  fi
+  echo "$year" >"$DATA/bulk-start-year"
+  systemctl stop garmin-stats-ai-fetch 2>/dev/null
+  systemctl reset-failed garmin-bulk 2>/dev/null
+  systemctl start garmin-bulk
+  echo
+  echo "Загрузка истории с $year года запущена и работает в фоне."
+  echo "  Посмотреть ход:        garmin-bulk log   (выход Ctrl+C, загрузка продолжится)"
+  echo "  Проверить состояние:   garmin-bulk status"
+  echo "Обрыв связи ей не мешает. Когда всё загрузится, постоянная синхронизация включится сама."
+}
+
+status() {
+  local db st
+  st=$(systemctl is-active garmin-bulk)
+  case $st in
+    active) echo "Загрузка истории: ИДЁТ" ;;
+    failed) echo "Загрузка истории: ОСТАНОВИЛАСЬ С ОШИБКОЙ (смотрите: garmin-bulk log)" ;;
+    *)
+      if [[ -n $(ls "$DATA/done" 2>/dev/null) ]] && [[ $(systemctl is-active garmin-stats-ai-fetch) == active ]]; then
+        echo "Загрузка истории: завершена, идёт постоянная синхронизация"
+      else
+        echo "Загрузка истории: не запущена"
+      fi
+      ;;
+  esac
+  echo "Начальный год: $(cat "$DATA/bulk-start-year" 2>/dev/null || echo 'не выбран')"
+  echo "Загруженные годы: $(ls "$DATA/done" 2>/dev/null | sort -r | tr '\n' ' ')"
+  echo "Постоянная синхронизация: $(systemctl is-active garmin-stats-ai-fetch)"
+  db=$(get SQLITE_DB_PATH)
+  if [[ -f $db ]]; then
+    echo "База: $(du -h "$db" | cut -f1)"
+    sqlite3 "$db" "SELECT 'Дней с данными: ' || count(*) || ', с ' || min(date) || ' по ' || max(date) FROM daily_stats;" 2>/dev/null || echo "Данных пока нет."
+  else
+    echo "База ещё не создана."
+  fi
+  echo
+  echo "Последние строки журнала:"
+  journalctl -u garmin-bulk -n 6 --no-pager -o cat 2>/dev/null | cut -c1-200
+}
+
+case ${1:-status} in
+  start) start "${2:-}" ;;
+  status) status ;;
+  log) exec journalctl -u garmin-bulk -f -o cat ;;
+  stop)
+    systemctl stop garmin-bulk
+    echo "Остановлено. Продолжить: garmin-bulk start"
+    ;;
+  reset)
+    rm -f "$DATA"/done/*
+    echo "Отметки о загруженных годах удалены."
+    ;;
+  *)
+    echo "Использование: garmin-bulk start [ГОД] | status | log | stop | reset"
+    exit 1
+    ;;
+esac

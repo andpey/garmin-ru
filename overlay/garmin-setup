@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# garmin-setup: настройка входа в Garmin Connect (запускать внутри контейнера от root).
+#
+#   garmin-setup          полная настройка: почта, пароль, имя, ключ ИИ, первый вход с кодом
+#   garmin-setup login    только повторный вход в Garmin (когда токен устарел)
+#   garmin-setup ai       только ключ ИИ (для чата и анализа)
+#   garmin-setup show     показать текущие настройки (без паролей и ключей)
+#
+# Пароль и ключ вводятся скрытно, на экран не выводятся и ни в какие логи не попадают.
+# Пароль хранится в /etc/garmin-stats-ai/garmin.env в виде base64 (это не шифрование,
+# файл доступен только root, права 600).
+
+set -u
+ENV=/etc/garmin-stats-ai/garmin.env
+VENV=/opt/garmin-stats-ai-venv
+APP=/opt/garmin-stats-ai
+
+[[ $EUID -eq 0 ]] || { echo "Запустите от root."; exit 1; }
+[[ -f $ENV ]] || { echo "Не найден $ENV: установка не завершена."; exit 1; }
+
+get() { grep -m1 "^$1=" "$ENV" | cut -d= -f2- | sed 's/^"//; s/"$//'; }
+
+set_kv() {
+  # set_kv КЛЮЧ ЗНАЧЕНИЕ: заменяет строку в файле настроек, сохраняя права 600
+  local key=$1 val=$2 tmp
+  if [[ $val == *[\"\\\$\`]* ]]; then
+    echo "В значении нельзя использовать символы \" \\ \$ и обратный апостроф."
+    return 1
+  fi
+  tmp=$(mktemp)
+  grep -v "^${key}=" "$ENV" >"$tmp" || true
+  printf '%s="%s"\n' "$key" "$val" >>"$tmp"
+  cat "$tmp" >"$ENV"
+  rm -f "$tmp"
+  chmod 600 "$ENV"
+}
+
+ask() {
+  # ask "вопрос" "значение по умолчанию" -> ответ в $REPLY
+  local q=$1 def=${2:-}
+  if [[ -n $def ]]; then read -r -p "$q [$def]: " REPLY; REPLY=${REPLY:-$def}; else read -r -p "$q: " REPLY; fi
+}
+
+ask_secret() {
+  # ask_secret "вопрос" -> ответ в $REPLY, на экране не виден
+  read -r -s -p "$1 (символы не отображаются): " REPLY
+  echo
+}
+
+show() {
+  echo "Текущие настройки (без секретов):"
+  echo "  Почта Garmin : $(get GARMINCONNECT_EMAIL)"
+  if [[ -n $(get GARMINCONNECT_BASE64_PASSWORD) ]]; then echo "  Пароль       : задан"; else echo "  Пароль       : не задан"; fi
+  echo "  Имя          : $(get DISPLAY_NAME)"
+  echo "  Пол          : $(get BIOLOGICAL_SEX)"
+  echo "  Часовой пояс : $(get USER_TIMEZONE)"
+  if [[ -n $(ls -A "$(get TOKEN_DIR)" 2>/dev/null) ]]; then echo "  Вход в Garmin: выполнен (токен есть)"; else echo "  Вход в Garmin: не выполнен"; fi
+  if [[ -n $(get ANTHROPIC_API_KEY) || -n $(get GEMINI_API_KEY) ]]; then echo "  Ключ ИИ      : задан"; else echo "  Ключ ИИ      : не задан (чат и ИИ-анализ работать не будут)"; fi
+}
+
+ask_credentials() {
+  local email pass1 pass2
+  echo
+  echo "== Учётная запись Garmin Connect =="
+  while true; do
+    ask "Почта Garmin" "$(get GARMINCONNECT_EMAIL)"
+    email=$REPLY
+    [[ $email == *@*.* ]] && break
+    echo "Это не похоже на адрес почты, попробуйте ещё раз."
+  done
+  while true; do
+    ask_secret "Пароль Garmin"
+    pass1=$REPLY
+    ask_secret "Повторите пароль"
+    pass2=$REPLY
+    [[ -n $pass1 && $pass1 == "$pass2" ]] && break
+    echo "Пароли не совпали или пустые, попробуйте ещё раз."
+  done
+  set_kv GARMINCONNECT_EMAIL "$email" || return 1
+  set_kv GARMINCONNECT_BASE64_PASSWORD "$(printf '%s' "$pass1" | base64 -w0)" || return 1
+  unset pass1 pass2
+  ask "Как вас называть в интерфейсе" "$(get DISPLAY_NAME)"
+  set_kv DISPLAY_NAME "$REPLY"
+  while true; do
+    ask "Пол для расчётов (м/ж)" "м"
+    case ${REPLY,,} in
+      м | m | male) set_kv BIOLOGICAL_SEX Male; break ;;
+      ж | f | female) set_kv BIOLOGICAL_SEX Female; break ;;
+    esac
+    echo "Введите м или ж."
+  done
+  echo "Сохранено в $ENV (права 600)."
+}
+
+ask_ai() {
+  local choice
+  echo
+  echo "== Ключ ИИ (необязательно: нужен только для чата и ИИ-анализа) =="
+  echo "  1) Anthropic (Claude)"
+  echo "  2) Google (Gemini)"
+  echo "  3) Пропустить"
+  read -r -p "Выбор [3]: " choice
+  case ${choice:-3} in
+    1)
+      ask_secret "Ключ Anthropic API"
+      [[ -n $REPLY ]] && set_kv ANTHROPIC_API_KEY "$REPLY"
+      ;;
+    2)
+      ask_secret "Ключ Gemini API"
+      [[ -n $REPLY ]] && set_kv GEMINI_API_KEY "$REPLY"
+      ;;
+    *) echo "Пропущено. Добавить позже: garmin-setup ai" ;;
+  esac
+  REPLY=
+}
+
+login() {
+  local rc tdir
+  tdir=$(get TOKEN_DIR)
+  if [[ -z $(get GARMINCONNECT_EMAIL) || -z $(get GARMINCONNECT_BASE64_PASSWORD) ]]; then
+    echo "Сначала нужны почта и пароль: запустите garmin-setup без аргументов."
+    return 1
+  fi
+  echo
+  echo "== Первый вход в Garmin =="
+  echo "Если у вас включена двухэтапная защита, Garmin пришлёт код на почту или в приложение."
+  echo "Когда программа попросит код (MFA), введите его и нажмите Enter."
+  echo "Программа загрузит данные за сегодня и остановится сама. Это займёт до минуты."
+  echo
+  (
+    set -a
+    # shellcheck disable=SC1090
+    . "$ENV"
+    set +a
+    cd "$APP/garmin-grafana" || exit 1
+    MANUAL_START_DATE=$(date +%F) MANUAL_END_DATE=$(date +%F) "$VENV/bin/python" -m garmin_grafana.garmin_fetch
+  )
+  rc=$?
+  echo
+  if [[ $rc -eq 0 && -n $(ls -A "$tdir" 2>/dev/null) ]]; then
+    echo "Вход выполнен, токен сохранён. Повторно вводить код обычно не придётся."
+    return 0
+  fi
+  echo "Вход не удался (код $rc). Частые причины: неверный пароль, неверный код, Garmin временно ограничил вход (429)."
+  echo "Подождите 10-30 минут и повторите: garmin-setup login"
+  return 1
+}
+
+finish_login() {
+  local ans
+  systemctl restart garmin-stats-ai-web
+  echo
+  read -r -p "Загрузить всю историю из Garmin Connect сейчас? [Д/н]: " ans
+  case ${ans,,} in
+    н | n | no | нет)
+      read -r -p "Включить тогда постоянную синхронизацию (каждые 5 минут)? [Д/н]: " ans
+      case ${ans,,} in
+        н | n | no | нет) echo "Хорошо. Позже: garmin-bulk start (вся история) или systemctl enable --now garmin-stats-ai-fetch" ;;
+        *) systemctl enable --now garmin-stats-ai-fetch && echo "Постоянная синхронизация включена." ;;
+      esac
+      ;;
+    *) exec /usr/local/bin/garmin-bulk start ;;
+  esac
+}
+
+case ${1:-all} in
+  show) show ;;
+  ai)
+    ask_ai
+    systemctl restart garmin-stats-ai-web
+    ;;
+  login)
+    login && finish_login
+    ;;
+  all)
+    show
+    ask_credentials || exit 1
+    ask_ai
+    login && finish_login
+    ;;
+  *)
+    echo "Использование: garmin-setup [login|ai|show]"
+    exit 1
+    ;;
+esac

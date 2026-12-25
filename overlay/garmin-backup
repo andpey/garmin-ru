@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Копия базы данных. Запускается ежедневно в 04:30 (таймер garmin-backup.timer)
+# и перед каждым обновлением. Хранятся копии за последние 14 дней.
+# Файлы лежат в /opt/garmin-stats-ai-data/backups.
+set -u
+ENV=/etc/garmin-stats-ai/garmin.env
+DEST=/opt/garmin-stats-ai-data/backups
+
+DB=$(grep -m1 '^SQLITE_DB_PATH=' "$ENV" | cut -d= -f2- | sed 's/^"//; s/"$//')
+if [[ ! -f $DB ]]; then
+  echo "Базы ещё нет, копировать нечего."
+  exit 1
+fi
+mkdir -p "$DEST"
+out="$DEST/garmin-$(date +%Y%m%d-%H%M%S).db"
+sqlite3 "$DB" ".backup '$out'" && gzip -f "$out" && echo "Копия: $out.gz"
+find "$DEST" -name 'garmin-*.db.gz' -mtime +14 -delete
