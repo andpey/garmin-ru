@@ -25,6 +25,28 @@ ADDENDUM = (
 )
 
 
+MEAL_ADDENDUM = (
+    "\n\nLanguage and region: write the meal name, 'detail', the item names and 'notes' in Russian. "
+    "Keep 'tags' as short lower-case English words. The user often eats Russian and Eastern European "
+    "dishes: size portions and recipes for the dish's own cuisine instead of UK portions, and give "
+    "weights in grams. Do not leave out any item the user mentions, and count sauces, dressings "
+    "(mayonnaise, oil) and sugary drinks."
+)
+
+
+def _patch_meals() -> None:
+    """Оценка еды: русские названия и пояснения, порции по кухне блюда, а не британские."""
+    import garmin_insights.insights.meals as meals
+
+    for name in ("_ESTIMATE_PROMPT", "_TEXT_ESTIMATE_PROMPT", "_PAGE_ESTIMATE_PROMPT"):
+        text = getattr(meals, name, None)
+        if isinstance(text, str):
+            if MEAL_ADDENDUM not in text:
+                setattr(meals, name, text + MEAL_ADDENDUM)
+        else:
+            raise RuntimeError(f"{name} не найден")
+
+
 def _patch() -> None:
     if os.environ.get("AI_REPLY_LANGUAGE", "").strip().lower() != "ru":
         return
@@ -38,6 +60,10 @@ def _patch() -> None:
             agent._SYSTEM_PROMPT = prompt + ADDENDUM
     except Exception as exc:  # приложение должно стартовать даже если автор поменял код
         print(f"ru_web: не удалось включить русские ответы ИИ: {exc}", file=sys.stderr)
+    try:
+        _patch_meals()
+    except Exception as exc:
+        print(f"ru_web: не удалось включить русский язык для оценки еды: {exc}", file=sys.stderr)
 
 
 if __name__ == "__main__":

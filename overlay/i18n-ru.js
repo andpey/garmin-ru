@@ -1198,6 +1198,15 @@
     [/^Error: (.+)$/, (_, e) => 'Ошибка: ' + e],
     [/^Connection error: (.+)$/, (_, e) => 'Ошибка соединения: ' + e],
     [/^Failed to load history: (.+)$/, (_, e) => 'Не удалось загрузить историю: ' + e],
+    [/^Estimate \((low|medium|high) confidence\)(?:: (.+?))?\. (.*?)\s*Check, then save\.$/, (_, c, items, notes) =>
+      `Оценка (уверенность: ${{ low: 'низкая', medium: 'средняя', high: 'высокая' }[c]})${items ? ': ' + items.replace(/(\d) g\b/g, '$1 г') : ''}. ` +
+      `${(notes || '').replace(/\((\d+) photos? could not be read\.\)/, '(не удалось прочитать фото: $1.)')} Проверьте и сохраните.`.replace(/\s+/g, ' ')],
+    [/^Read from the page\. (.*?)\s*Set × for how much you had, then save\.$/, (_, notes) =>
+      `Данные взяты со страницы. ${notes} Укажите ×, сколько вы съели, и сохраните.`.replace(/\s+/g, ' ')],
+    [/^(.+?): macros for (\d+) g( \(one serving\)| \(per 100 g — set your grams\))?\. Check, then save\.$/, (_, name, g, tail) =>
+      `${name}: БЖУ на ${g} г${tail ? (tail.includes('one serving') ? ' (одна порция)' : ' (на 100 г: укажите свои граммы)') : ''}. Проверьте и сохраните.`],
+    [/^You had "(.+)" ~([\d.]+)h ago — how's your energy and focus right now\?$/, (_, d, h) =>
+      `Вы ели «${d}» ~${h.replace('.', ',')} ч назад. Как сейчас ваши энергия и концентрация?`],
   ];
 
   // ---- научные подсказки (i): нормализованный текст оригинала -> русский HTML --
