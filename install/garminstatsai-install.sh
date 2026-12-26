@@ -44,6 +44,7 @@ TOKEN_DIR=/opt/garmin-stats-ai-data/tokens
 USER_TIMEZONE=$(cat /etc/timezone 2>/dev/null || echo UTC)
 WEB_HOST=0.0.0.0
 WEB_PORT=8080
+AI_REPLY_LANGUAGE="ru"
 EOF
   chmod 600 /etc/garmin-stats-ai/garmin.env
 fi
@@ -51,7 +52,7 @@ msg_ok "Настройка создана"
 
 msg_info "Русификация и команды garmin-*"
 STATIC=/opt/garmin-stats-ai/garmin-insights/src/garmin_insights/web/static
-for f in i18n-ru.js garmin-setup garmin-bulk garmin-backup bulk-run.sh; do
+for f in i18n-ru.js garmin-setup garmin-bulk garmin-backup bulk-run.sh ru_web.py; do
   curl -fsSL "${COMMUNITY_SCRIPTS_URL}/overlay/${f}" -o "/tmp/${f}" || {
     msg_error "Не удалось скачать overlay/${f} из ${COMMUNITY_SCRIPTS_URL}"
     exit 1
@@ -64,7 +65,8 @@ install -m 0755 /tmp/garmin-setup /usr/local/bin/garmin-setup
 install -m 0755 /tmp/garmin-bulk /usr/local/bin/garmin-bulk
 install -m 0755 /tmp/garmin-backup /usr/local/bin/garmin-backup
 install -m 0755 /tmp/bulk-run.sh /usr/local/lib/garmin-stats-ai/bulk-run.sh
-rm -f /tmp/i18n-ru.js /tmp/garmin-setup /tmp/garmin-bulk /tmp/garmin-backup /tmp/bulk-run.sh
+install -m 0644 /tmp/ru_web.py /usr/local/lib/garmin-stats-ai/ru_web.py
+rm -f /tmp/i18n-ru.js /tmp/garmin-setup /tmp/garmin-bulk /tmp/garmin-backup /tmp/bulk-run.sh /tmp/ru_web.py
 msg_ok "Русификация и команды установлены"
 
 msg_info "Создание служб"
@@ -78,7 +80,7 @@ Wants=network-online.target
 WorkingDirectory=/opt/garmin-stats-ai
 EnvironmentFile=/etc/garmin-stats-ai/garmin.env
 Environment=MALLOC_ARENA_MAX=2
-ExecStart=/opt/garmin-stats-ai-venv/bin/garmin-insights web
+ExecStart=/opt/garmin-stats-ai-venv/bin/python /usr/local/lib/garmin-stats-ai/ru_web.py
 Restart=on-failure
 RestartSec=5
 
