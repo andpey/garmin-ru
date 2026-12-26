@@ -46,6 +46,46 @@ def _patch_meals() -> None:
         else:
             raise RuntimeError(f"{name} не найден")
 
+    # Текст из поля «Что» приложение подмешивает к фото одной фразой «The user adds:».
+    # Делаем её требовательнее: всё названное в тексте должно попасть в состав отдельной строкой.
+    original = meals._build_estimate_prompt
+
+    def _build(n_images, note=""):
+        prompt = original(n_images, note)
+        return prompt.replace(
+            "The user adds:",
+            "The user's own description of this meal. Treat it as authoritative: every item named in it "
+            "must appear in 'items' as its own entry with its own weight (do not merge it into another "
+            "dish), and any figures the user gives (grams, kcal per 100 g) must be used:",
+            1,
+        )
+
+    meals._build_estimate_prompt = _build
+
+    # Умные модели (Helium, Neon, 3.8 Flash) «думают» перед ответом, и приложение автора
+    # даёт им всего 1200-1500 токенов на всё: на ответ места не остаётся («Gemini returned no estimate»).
+    # Поднимаем лимит и просим думать умеренно. AI_MEAL_THINKING: LOW (по умолчанию), MEDIUM, HIGH или off.
+    import requests as _requests
+
+    level = os.environ.get("AI_MEAL_THINKING", "LOW").strip().upper()
+
+    class _Requests:
+        def __getattr__(self, name):
+            return getattr(_requests, name)
+
+        def post(self, url, *args, **kwargs):
+            body = kwargs.get("json")
+            if isinstance(url, str) and "generativelanguage.googleapis.com" in url and isinstance(body, dict):
+                cfg = body.get("generationConfig")
+                if isinstance(cfg, dict) and "responseSchema" in cfg:
+                    cfg["maxOutputTokens"] = max(int(cfg.get("maxOutputTokens") or 0), 8192)
+                    kwargs["timeout"] = max(float(kwargs.get("timeout") or 0), 90.0)
+                    if level != "OFF" and "flash-lite" not in url:
+                        cfg.setdefault("thinkingConfig", {"thinkingLevel": level})
+            return _requests.post(url, *args, **kwargs)
+
+    meals.requests = _Requests()
+
 
 def _patch() -> None:
     if os.environ.get("AI_REPLY_LANGUAGE", "").strip().lower() != "ru":
