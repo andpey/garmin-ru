@@ -43,7 +43,7 @@ function update_script() {
   # Русификация и команды garmin-* берутся из вашего репозитория и обновляются при каждом update,
   # даже когда у приложения автора нет новых версий.
   mkdir -p /tmp/garmin-overlay
-  for f in i18n-ru.js garmin-setup garmin-bulk garmin-backup bulk-run.sh; do
+  for f in i18n-ru.js garmin-setup garmin-bulk garmin-backup bulk-run.sh ru_web.py; do
     if ! curl -fsSL "${COMMUNITY_SCRIPTS_URL}/overlay/${f}" -o "/tmp/garmin-overlay/${f}"; then
       msg_error "Не удалось скачать overlay/${f} из ${COMMUNITY_SCRIPTS_URL}"
       exit 1
@@ -60,7 +60,9 @@ function update_script() {
     cmp -s /tmp/garmin-overlay/garmin-setup /usr/local/bin/garmin-setup &&
     cmp -s /tmp/garmin-overlay/garmin-bulk /usr/local/bin/garmin-bulk &&
     cmp -s /tmp/garmin-overlay/garmin-backup /usr/local/bin/garmin-backup &&
-    cmp -s /tmp/garmin-overlay/bulk-run.sh /usr/local/lib/garmin-stats-ai/bulk-run.sh; then
+    cmp -s /tmp/garmin-overlay/bulk-run.sh /usr/local/lib/garmin-stats-ai/bulk-run.sh &&
+    cmp -s /tmp/garmin-overlay/ru_web.py /usr/local/lib/garmin-stats-ai/ru_web.py &&
+    grep -q 'ru_web.py' /etc/systemd/system/garmin-stats-ai-web.service; then
     msg_ok "Приложение и русификация уже актуальны"
     rm -rf /tmp/garmin-overlay
     exit
@@ -102,6 +104,17 @@ function update_script() {
   install -m 0755 /tmp/garmin-overlay/garmin-bulk /usr/local/bin/garmin-bulk
   install -m 0755 /tmp/garmin-overlay/garmin-backup /usr/local/bin/garmin-backup
   install -D -m 0755 /tmp/garmin-overlay/bulk-run.sh /usr/local/lib/garmin-stats-ai/bulk-run.sh
+  install -D -m 0644 /tmp/garmin-overlay/ru_web.py /usr/local/lib/garmin-stats-ai/ru_web.py
+  # Веб-панель запускается через ru_web.py (русские ответы ИИ). Старые установки переключаем здесь.
+  if ! grep -q 'ru_web.py' /etc/systemd/system/garmin-stats-ai-web.service; then
+    sed -i 's|^ExecStart=.*garmin-insights web.*$|ExecStart=/opt/garmin-stats-ai-venv/bin/python /usr/local/lib/garmin-stats-ai/ru_web.py|' \
+      /etc/systemd/system/garmin-stats-ai-web.service
+    systemctl daemon-reload
+  fi
+  # Язык ответов ИИ задаётся один раз; если вы его меняли (garmin-setup model), значение сохраняется.
+  if ! grep -q '^AI_REPLY_LANGUAGE=' /etc/garmin-stats-ai/garmin.env; then
+    echo 'AI_REPLY_LANGUAGE="ru"' >>/etc/garmin-stats-ai/garmin.env
+  fi
   rm -rf /tmp/garmin-overlay
   if grep -q 'i18n-ru.js' "$STATIC/index.html"; then
     msg_ok "Русификация подключена"
@@ -115,6 +128,7 @@ function update_script() {
     systemctl start $ACTIVE_UNITS
   fi
   msg_ok "Службы запущены"
+
   msg_ok "Обновление завершено!"
   exit
 }
