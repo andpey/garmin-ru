@@ -607,8 +607,8 @@
     "Clear conversation": "Очистить разговор",
     "Ask about your health data...": "Спросите о ваших данных о здоровье...",
     "Send": "Отправить",
-    "Hello! I'm your personal health insights agent. I can analyse your Garmin data — ask me about your sleep, heart rate, HRV, activity history, lifestyle patterns, and more.": "Здравствуйте! Я ваш персональный ИИ-ассистент по здоровью. Я могу анализировать ваши данные Garmin: спрашивайте о сне, пульсе, ВСР, истории активности, образе жизни и многом другом.",
-    "Pick a suggestion below, or type your own question.": "Выберите вопрос ниже или напишите свой.",
+    "Hello! I'm your personal health insights agent. I can analyse your Garmin data — ask me about your sleep, heart rate, HRV, activity history, lifestyle patterns, and more.": "Здравствуйте! Я ваш персональный ИИ-ассистент по здоровью. Могу разобрать ваши данные Garmin: спросите про сон, пульс, ВСР, историю тренировок, привычки и многое другое.",
+    "Pick a suggestion below, or type your own question.": "Выберите подсказку ниже или напишите свой вопрос.",
     "Download prompt as a .txt file to upload into another LLM (contains your personal health data — share only with an LLM you trust)": "Скачать запрос как .txt-файл, чтобы загрузить в другой ИИ (содержит ваши персональные данные о здоровье — передавайте только ИИ, которому доверяете)",
     "Copy prompt to paste into another LLM (no API tokens used; contains your personal health data — share only with an LLM you trust)": "Скопировать запрос, чтобы вставить в другой ИИ (токены API не расходуются; содержит ваши персональные данные о здоровье — передавайте только ИИ, которому доверяете)",
     "Sleep score": "Оценка сна",
@@ -930,8 +930,59 @@
     "lowestSpo2Value": "Минимальный SpO2",
     "sedentarySeconds": "Сидячее время (с)",
     "Expand welcome": "Развернуть приветствие",
+    "Conversation cleared. What would you like to know about your health data?": "Беседа очищена. Что вы хотите узнать о ваших данных о здоровье?",
+    "No saved chat memory yet for this user.": "Для этого пользователя пока нет сохранённой памяти чата.",
+    "Recent Chat Memory": "Недавняя память чата",
   };
 
+  // Названия инструментов ИИ в строке «Запрашиваю данные: …».
+  const TOOLS_RU = {
+    get_daily_metrics: 'ежедневные показатели',
+    get_my_baselines: 'моя норма',
+    get_sleep_data: 'данные сна',
+    get_activity_history: 'история тренировок',
+    get_body_composition: 'состав тела',
+    get_checkins: 'самочувствие',
+    get_daily_notes: 'заметки по дням',
+    get_day_answers: 'ответы за день',
+    get_environment_data: 'окружающая среда',
+    get_environment_forecast: 'прогноз среды',
+    get_bedroom_environment: 'условия в спальне',
+    get_experiments: 'эксперименты',
+    get_fitness_markers: 'показатели формы',
+    get_glucose_data: 'глюкоза',
+    get_heat_acclimation: 'адаптация к жаре',
+    get_intraday_data: 'внутридневные данные',
+    get_last_session_summary: 'итог прошлой беседы',
+    get_lifestyle_analytics: 'анализ образа жизни',
+    get_lifestyle_behaviors: 'привычки',
+    get_meal_responses: 'реакция на еду',
+    get_meal_suggestions: 'подсказки по питанию',
+    get_menstrual_cycle: 'цикл',
+    get_metric_correlations: 'связи показателей',
+    get_overnight_physiology: 'физиология ночью',
+    get_peak_time_of_day: 'пик по времени суток',
+    get_recent_insights: 'недавние выводы',
+    get_scale_readings: 'данные весов',
+    get_training_readiness: 'готовность к тренировке',
+    get_training_status: 'статус тренировок',
+    get_user_profile: 'профиль',
+    get_behavior_root_cause: 'причины отклонений',
+    compare_behavior_impact: 'влияние привычек',
+    compare_metric_with_behavior: 'показатель и привычки',
+    detect_anomalies: 'поиск аномалий',
+    find_anomalies: 'поиск аномалий',
+    run_full_anomaly_scan: 'полный поиск аномалий',
+    detect_illness_signature: 'признаки болезни',
+    detect_metric_trend: 'тренд показателя',
+    detect_trend: 'тренд',
+    detect_social_jet_lag: 'социальный джетлаг',
+    find_matching_behavior: 'похожие привычки',
+    log_meal: 'запись приёма пищи',
+    save_daily_note: 'сохранение заметки',
+    save_user_note: 'сохранение заметки',
+    start_experiment: 'запуск эксперимента',
+  };
   // ---- шаблоны для текста, который app.js собирает на лету -------------------
   // pl(n, 'день', 'дня', 'дней') — склонение по числу
   const pl = (n, one, few, many) => {
@@ -1143,6 +1194,10 @@
     [/^· (.+)$/, (_, r) => { const t = lookup(r, 1); return t == null ? null : '· ' + t; }],
     [/^Showing (\d+) behaviou?rs with ≥(\d+) occurrences\. Bars show the average SLEEP on days WITH vs WITHOUT the behavior\.(?: † (.+?): the gap mostly closes once drinking days are removed — alcohol is doing the work)?/,
       (_, n, k, b) => `Показано привычек: ${n} (≥${k} случаев). Столбики показывают средний СОН в дни С привычкой и БЕЗ неё.${b ? ` † ${RU[b] || b}: разница почти исчезает, если убрать дни с алкоголем — работает именно алкоголь` : ''}`],
+    [/^Querying: (.+?)…?$/, (_, names) => 'Запрашиваю данные: ' + names.split(/,\s*/).map(n => TOOLS_RU[n] || n).join(', ') + '…'],
+    [/^Error: (.+)$/, (_, e) => 'Ошибка: ' + e],
+    [/^Connection error: (.+)$/, (_, e) => 'Ошибка соединения: ' + e],
+    [/^Failed to load history: (.+)$/, (_, e) => 'Не удалось загрузить историю: ' + e],
   ];
 
   // ---- научные подсказки (i): нормализованный текст оригинала -> русский HTML --
@@ -1283,6 +1338,54 @@
     }
   }
 
+
+  // Чат с ИИ целиком пропускается (#chat-messages): там слова пользователя и ответы ИИ.
+  // Переводим только то, что пишет само приложение: подпись, приветствие, строку «Запрашиваю…», ошибки.
+  const CHAT_UI = '#chat-messages .message.assistant > .message-bubble > strong, ' +
+    '#chat-messages .message.assistant > .message-bubble > p, ' +
+    '#chat-messages .message.assistant.tool-status em';
+  function translateChatUi(root) {
+    if (!isRu || !root || root.nodeType !== Node.ELEMENT_NODE) return;
+    const list = [];
+    if (root.matches && root.matches(CHAT_UI)) list.push(root);
+    if (root.querySelectorAll) list.push(...root.querySelectorAll(CHAT_UI));
+    for (const el of list) {
+      for (const n of el.childNodes) {
+        if (n.nodeType !== Node.TEXT_NODE) continue;
+        const out = tr(n.nodeValue, n);
+        if (out !== n.nodeValue) n.nodeValue = out;
+      }
+    }
+    const t = document.getElementById('chat-welcome-toggle');
+    if (t && (root === t || root.contains(t))) {
+      const v = t.getAttribute('title');
+      if (v) { const out = tr(v); if (out !== v) t.setAttribute('title', out); }
+    }
+  }
+
+  // Подсказки-вопросы в чате: на кнопке русский текст, а в чат уходит английский запрос.
+  // Подменяем запрос на русский, чтобы в пузыре и в памяти чата был русский текст.
+  const PROMPTS_RU = {
+    "How was last night's sleep compared to my baseline?": 'Как прошла прошлая ночь по сравнению с моей нормой?',
+    'Any noteworthy anomalies in the last 7 days?': 'Были ли заметные аномалии за последние 7 дней?',
+    'Summarise my current baselines for RHR, overnight HRV, sleep score and body battery.':
+      'Кратко опиши мою текущую норму: пульс покоя, ночная ВСР, оценка сна и Body Battery.',
+    'Does alcohol affect my sleep score and overnight HRV? Use compare_behavior_impact with enough history.':
+      'Влияет ли алкоголь на мою оценку сна и ночную ВСР? Используй compare_behavior_impact и возьми достаточно истории.',
+    'Are there any active personal experiments, and how are they going?': 'Есть ли активные личные эксперименты и как они идут?',
+    'How has bedroom temperature related to my sleep over the last 30 days?':
+      'Как температура в спальне связана с моим сном за последние 30 дней?',
+  };
+  function translateChips(root) {
+    if (!isRu || !root || !root.querySelectorAll) return;
+    const chips = [...root.querySelectorAll('.chat-chip[data-prompt]')];
+    if (root.matches && root.matches('.chat-chip[data-prompt]')) chips.push(root);
+    for (const c of chips) {
+      const ru = PROMPTS_RU[c.dataset.prompt];
+      if (ru) c.dataset.prompt = ru;
+    }
+  }
+
   function translateNode(root) {
     if (!root) return;
     if (root.nodeType === Node.TEXT_NODE) {
@@ -1365,6 +1468,8 @@
     if (!isRu) return;
     registerChart();
     translateTips(document.body);
+    translateChips(document.body);
+    translateChatUi(document.body);
     document.documentElement.lang = 'ru';
     translateNode(document.body);
     document.title = tr(document.title);
@@ -1372,7 +1477,7 @@
       for (const m of muts) {
         if (m.type === 'characterData') translateNode(m.target);
         else if (m.type === 'attributes') translateNode(m.target);
-        else m.addedNodes.forEach(n => { translateTips(n); translateNode(n); });
+        else m.addedNodes.forEach(n => { translateTips(n); translateChips(n); translateChatUi(n); translateNode(n); });
       }
     }).observe(document.body, {
       childList: true, subtree: true, characterData: true,

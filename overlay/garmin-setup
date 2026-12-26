@@ -4,6 +4,7 @@
 #   garmin-setup          полная настройка: почта, пароль, имя, ключ ИИ, первый вход с кодом
 #   garmin-setup login    только повторный вход в Garmin (когда токен устарел)
 #   garmin-setup ai       только ключ ИИ (для чата и анализа)
+#   garmin-setup model    какая модель ИИ работает сейчас, выбор провайдера, модели и языка ответов
 #   garmin-setup show     показать текущие настройки (без паролей и ключей)
 #
 # Пароль и ключ вводятся скрытно, на экран не выводятся и ни в какие логи не попадают.
@@ -35,6 +36,16 @@ set_kv() {
   chmod 600 "$ENV"
 }
 
+unset_kv() {
+  # unset_kv КЛЮЧ: убирает строку из файла настроек (приложение вернётся к значению по умолчанию)
+  local key=$1 tmp
+  tmp=$(mktemp)
+  grep -v "^${key}=" "$ENV" >"$tmp" || true
+  cat "$tmp" >"$ENV"
+  rm -f "$tmp"
+  chmod 600 "$ENV"
+}
+
 ask() {
   # ask "вопрос" "значение по умолчанию" -> ответ в $REPLY
   local q=$1 def=${2:-}
@@ -56,6 +67,9 @@ show() {
   echo "  Часовой пояс : $(get USER_TIMEZONE)"
   if [[ -n $(ls -A "$(get TOKEN_DIR)" 2>/dev/null) ]]; then echo "  Вход в Garmin: выполнен (токен есть)"; else echo "  Вход в Garmin: не выполнен"; fi
   if [[ -n $(get ANTHROPIC_API_KEY) || -n $(get GEMINI_API_KEY) ]]; then echo "  Ключ ИИ      : задан"; else echo "  Ключ ИИ      : не задан (чат и ИИ-анализ работать не будут)"; fi
+  echo "  Провайдер ИИ : $(get AI_PROVIDER)"
+  echo "  Модель сейчас: $(active_model)"
+  echo "  Язык ответов : $(get AI_REPLY_LANGUAGE)"
 }
 
 ask_credentials() {
@@ -114,6 +128,93 @@ ask_ai() {
   REPLY=
 }
 
+valid_id() { [[ $1 =~ ^[A-Za-z0-9._:/-]+$ ]]; }
+
+active_model() {
+  # Какую модель приложение использует прямо сейчас: спрашиваем у работающей веб-панели.
+  local port out
+  port=$(get WEB_PORT); port=${port:-8080}
+  out=$(curl -s -m 5 "http://127.0.0.1:${port}/api/health" 2>/dev/null |
+    sed -n 's/.*"model":"\([^"]*\)".*/\1/p')
+  if [[ -n $out ]]; then echo "$out"; else echo "(веб-панель не отвечает)"; fi
+}
+
+ask_model() {
+  local v cur
+  echo
+  echo "== Модель ИИ для чата и анализа =="
+  echo "Сейчас используется: $(active_model)"
+  echo "Провайдер в настройках: ${AI_PROV_NOTE}"
+  echo
+  echo "Enter оставляет значение как есть. Знак - (минус) сбрасывает на значение по умолчанию."
+  echo "Список имён моделей берите только из официальной документации:"
+  echo "  Google:    https://ai.google.dev/gemini-api/docs/models"
+  echo "  Anthropic: https://docs.claude.com/en/docs/about-claude/models"
+  echo
+
+  cur=$(get AI_PROVIDER); cur=${cur:-auto}
+  while true; do
+    read -r -p "Провайдер: auto (Gemini, если задан его ключ), gemini или anthropic [$cur]: " v
+    v=${v:-$cur}
+    case $v in
+      auto | gemini | anthropic) break ;;
+    esac
+    echo "Введите auto, gemini или anthropic."
+  done
+  set_kv AI_PROVIDER "$v"
+  if [[ $v == gemini && -z $(get GEMINI_API_KEY) ]]; then echo "Внимание: ключ Gemini не задан (garmin-setup ai)."; fi
+  if [[ $v == anthropic && -z $(get ANTHROPIC_API_KEY) ]]; then echo "Внимание: ключ Anthropic не задан (garmin-setup ai)."; fi
+
+  cur=$(get GEMINI_MODEL)
+  while true; do
+    read -r -p "Модель Gemini для распознавания еды (фото и текст) [${cur:-по умолчанию}]: " v
+    [[ -z $v ]] && break
+    if [[ $v == - ]]; then unset_kv GEMINI_MODEL; break; fi
+    if valid_id "$v"; then set_kv GEMINI_MODEL "$v"; break; fi
+    echo "Допустимы латиница, цифры и символы . _ : / -"
+  done
+
+  cur=$(get GEMINI_CHAT_MODEL)
+  while true; do
+    read -r -p "Модель Gemini для чата и ИИ-анализа (сканов) [${cur:-как для еды}]: " v
+    [[ -z $v ]] && break
+    if [[ $v == - ]]; then unset_kv GEMINI_CHAT_MODEL; break; fi
+    if valid_id "$v"; then set_kv GEMINI_CHAT_MODEL "$v"; break; fi
+    echo "Допустимы латиница, цифры и символы . _ : / -"
+  done
+
+  cur=$(get CLAUDE_MODEL)
+  while true; do
+    read -r -p "Модель Claude [${cur:-по умолчанию}]: " v
+    [[ -z $v ]] && break
+    if [[ $v == - ]]; then unset_kv CLAUDE_MODEL; break; fi
+    if valid_id "$v"; then set_kv CLAUDE_MODEL "$v"; break; fi
+    echo "Допустимы латиница, цифры и символы . _ : / -"
+  done
+
+  cur=$(get INSIGHTS_EFFORT)
+  while true; do
+    read -r -p "Глубина рассуждений Claude: low, medium, high, xhigh или max (только для Claude) [${cur:-low}]: " v
+    [[ -z $v ]] && break
+    if [[ $v == - ]]; then unset_kv INSIGHTS_EFFORT; break; fi
+    case $v in
+      low | medium | high | xhigh | max) set_kv INSIGHTS_EFFORT "$v"; break ;;
+    esac
+    echo "Введите low, medium, high, xhigh или max."
+  done
+
+  cur=$(get AI_REPLY_LANGUAGE); cur=${cur:-en}
+  while true; do
+    read -r -p "Язык ответов ИИ: ru (по-русски) или en (как у автора) [$cur]: " v
+    v=${v:-$cur}
+    case $v in
+      ru | en) break ;;
+    esac
+    echo "Введите ru или en."
+  done
+  set_kv AI_REPLY_LANGUAGE "$v"
+}
+
 login() {
   local rc tdir
   tdir=$(get TOKEN_DIR)
@@ -169,6 +270,13 @@ case ${1:-all} in
     ask_ai
     systemctl restart garmin-stats-ai-web
     ;;
+  model)
+    AI_PROV_NOTE=$(get AI_PROVIDER); AI_PROV_NOTE=${AI_PROV_NOTE:-auto}
+    ask_model
+    systemctl restart garmin-stats-ai-web
+    echo
+    echo "Веб-панель перезапущена. Используется: $(sleep 4; active_model)"
+    ;;
   login)
     login && finish_login
     ;;
@@ -179,7 +287,7 @@ case ${1:-all} in
     login && finish_login
     ;;
   *)
-    echo "Использование: garmin-setup [login|ai|show]"
+    echo "Использование: garmin-setup [login|ai|model|show]"
     exit 1
     ;;
 esac
