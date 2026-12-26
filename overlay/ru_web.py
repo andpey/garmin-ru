@@ -27,9 +27,14 @@ ADDENDUM = (
 
 MEAL_ADDENDUM = (
     "\n\nLanguage and region: write the meal name, 'detail', the item names and 'notes' in Russian. "
-    "Keep 'tags' as short lower-case English words. The user often eats Russian and Eastern European "
-    "dishes: size portions and recipes for the dish's own cuisine instead of UK portions, and give "
-    "weights in grams. Do not leave out any item the user mentions, and count sauces, dressings "
+    "Keep 'tags' as short lower-case English words. Be realistic about portions for a Polish and "
+    "Eastern European diet: size portions and recipes for the dish's own cuisine instead of UK portions, "
+    "and give weights in grams. If several photos are attached they show ONE meal (different plates, "
+    "angles or packaging): never count the same dish twice. If a photo shows a package, jar or nutrition "
+    "table, use it ONLY as the per-100 g reference for the portion visible on the plate or named in the "
+    "user's text, and NEVER record the whole package unless the user says they ate all of it. "
+    "Do not leave out any item the user mentions or that is clearly visible, list a separate item "
+    "(for example sliced ham next to a salad) as its own entry, and count sauces, dressings "
     "(mayonnaise, oil) and sugary drinks."
 )
 
