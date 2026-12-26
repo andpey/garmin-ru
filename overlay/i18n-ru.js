@@ -925,6 +925,11 @@
     "Nothing to ask": "Спрашивать не о чем",
     "Hill score": "Горный индекс",
     "Bedroom T from Home Assistant. Overnight mean is 22:00–08:00. Optimal bedroom T is roughly 18-25°C (Okamoto-Mizuno 2012 favours the cooler ~18°C end; Baniassadi 2023 found 20-25°C optimal in older adults).": "Температура в спальне из Home Assistant. Ночное среднее — за 22:00–08:00. Оптимальная температура в спальне примерно 18–25 °C (Okamoto-Mizuno 2012 предпочитает прохладные ~18 °C; Baniassadi 2023 нашли оптимум 20–25 °C у пожилых).",
+    "ms": "мс",
+    "bodyBatteryDuringSleep": "Body Battery во сне",
+    "lowestSpo2Value": "Минимальный SpO2",
+    "sedentarySeconds": "Сидячее время (с)",
+    "Expand welcome": "Развернуть приветствие",
   };
 
   // ---- шаблоны для текста, который app.js собирает на лету -------------------
@@ -983,7 +988,7 @@
       (_, n) => `Ещё ${n} ${pl(n, 'день', 'дня', 'дней')} с вопросами — выберите их в календаре.`],
     [/^(?:(?:[Bb]usy|[Aa]ctive|[Ss]teady) (?:morning|afternoon|evening|all day)(?: and (?:afternoon|evening))*(?:, |$))+$/,
       m => { const s = dayShape(m); return s[0].toUpperCase() + s.slice(1); }],
-    [/^Body Battery (\d+) → (\d+)( so far)?\.$/, (_, a, b, f) => `Body Battery ${a} → ${b}${f ? ' (на сейчас)' : ''}.`],
+    [/^Body Battery (\d+) → (\d+)( so far)?\.$/, (_, a, b, f) => `Body Battery: с ${a} до ${b}${f ? ' на данный момент' : ''}.`],
     [/^Stress peaked at (\d+) around (\d\d:\d\d)(?: \(you said: (.+)\))?\.$/,
       (_, v, t, said) => `Пик стресса ${v} около ${t}${said ? ` (вы ответили: ${RU[said] || said})` : ''}.`],
     [/^Glucose ([\d.]+)–([\d.]+) mmol\/L, (\d+)% in range(?:, (\d+) lows?)?\.$/,
@@ -1001,6 +1006,7 @@
       (_, a, b) => `Цель по калориям взята из вашей цели по питанию в Garmin Connect (${a} ккал${b ? `, с учётом сегодняшней активности ${b}` : ''}).`],
     [/^Logged (\d+) supplements$/, (_, n) => `Записано добавок: ${n}`],
     [/^✓ Logged (\d\d:\d\d)$/, (_, t) => `✓ Записано в ${t}`],
+    [/^Logged in as (.+)$/, (_, u) => `Вы вошли как ${u}`],
     [/^Logged (.+)$/, (_, what) => `Записано: ${what}`],
     [/^Could not log: (.+)$/, (_, why) => `Не удалось записать: ${why}`],
     [/^No check-ins logged on (\S+)\.$/, (_, d) => `За ${d} отметок нет.`],
@@ -1008,7 +1014,7 @@
     [/^Tight range (.+)$/, (_, r) => `Узкий диапазон ${r}`],
     [/^In ([\d.]+)–([\d.]+)$/, (_, a, b) => `В диапазоне ${a}–${b}`],
     [/^(\d) \/ 5$/, (_, n) => `${n} / 5`],
-    [/^([+−-][\d.,]+) vs 7d avg$/, (_, d) => `${d} к среднему за 7 дн.`],
+    [/^([+−-][\d.,]+) vs 7d avg$/, (_, d) => `${d} к ср. за 7 дн.`],
     [/^(\d+)h (\d+)m asleep$/, (_, h, m) => `Сон: ${h} ч ${m} мин`],
     [/^(Deep|REM|Light|Awake) (\d+)h (\d+)m$/,
       (_, st, h, m) => `${{ Deep: 'Глубокий', REM: 'REM', Light: 'Лёгкий', Awake: 'Бодрствование' }[st]} ${h} ч ${m} мин`],
@@ -1073,7 +1079,6 @@
     [/^(.+) · (\d{4}-\d\d-\d\d) · ([\d.]+|—)$/, (_, n, d, v) => `${RU[n] || n} · ${d} · ${v}`],
     [/^Log (.+) now$/, (_, s) => `Записать «${RU[s] || s}» сейчас`],
     [/^\+ (Creatine|Vitamin D|Electrolytes|Magnesium)$/, (_, s) => `+ ${RU[s] || s}`],
-    [/^Logged in as (.+)$/, (_, u) => `Вы вошли как ${u}`],
     [/^Last DB write: (.+)$/, (_, t) => `Последняя запись в БД: ${t}`],
     [/^No meals logged on (\S+)\.$/, (_, d) => `За ${d} блюда не записаны.`],
     [/^(\d+) question\(s\) waiting$/, (_, n) => `Ждут ответа вопросов: ${n}`],
@@ -1087,7 +1092,6 @@
     [/^You said: (.+)\.$/, (_, w) => `Вы ответили: ${w.split(' — ').map(x => RU[x] || x).join(' — ')}.`],
     [/^Recovery normal \(resting HR (\d+), HRV (\d+)\)\.$/, (_, a, b) => `Восстановление в норме (пульс покоя ${a}, ВСР ${b}).`],
     [/^Body Battery peaked (\d+), now (\d+)\.$/, (_, a, b) => `Body Battery достиг ${a}, сейчас ${b}.`],
-    [/^Body Battery (\d+) → (\d+)\.$/, (_, a, b) => `Body Battery ${a} → ${b}.`],
     [/^Stress ran high (once|(\d+)×) — biggest (\d+) at (\d\d:\d\d)\.$/,
       (_, w, n, p, t) => `Стресс был высоким ${w === 'once' ? 'один раз' : `${n} ${pl(n, 'раз', 'раза', 'раз')}`} — максимум ${p} в ${t}.`],
     [/^No big stress spikes\.$/, () => 'Сильных пиков стресса не было.'],
@@ -1134,6 +1138,8 @@
     [/^Left out of the day's glucose numbers because you said the sensor was lain on$/,
       () => 'Исключено из данных по глюкозе за день: вы отметили, что лежали на датчике'],
     [/^(\d+ h \d+ min|\d+ min)$/, (_, d) => ruDur(d)],
+    [/^(\d+(?:\.\d+)?)k$/, (_, n) => `${n} тыс.`],
+    [/^(.*\d) ms(\s.*)?$/, (_, a, b) => `${a} мс${b || ''}`],
     [/^· (.+)$/, (_, r) => { const t = lookup(r, 1); return t == null ? null : '· ' + t; }],
     [/^Showing (\d+) behaviou?rs with ≥(\d+) occurrences\. Bars show the average SLEEP on days WITH vs WITHOUT the behavior\.(?: † (.+?): the gap mostly closes once drinking days are removed — alcohol is doing the work)?/,
       (_, n, k, b) => `Показано привычек: ${n} (≥${k} случаев). Столбики показывают средний СОН в дни С привычкой и БЕЗ неё.${b ? ` † ${RU[b] || b}: разница почти исчезает, если убрать дни с алкоголем — работает именно алкоголь` : ''}`],
@@ -1225,14 +1231,29 @@
     return null;
   }
 
-  function tr(text) {
+  function tr(text, node) {
     if (!isRu || typeof text !== 'string') return text;
-    const key = text.replace(/\s+/g, ' ').trim();
+    // Браузер с русской локалью пишет «3 024» (неразрывный пробел), шаблоны ждут «3,024».
+    const grouped = /\d[\u00a0\u202f]\d{3}(?!\d)/.test(text);
+    const key = (grouped ? text.replace(/(\d)[\u00a0\u202f](\d{3})(?!\d)/g, '$1,$2') : text)
+      .replace(/\s+/g, ' ').trim();
     if (!key) return text;
     // Пробелы по краям узла сохраняем, чтобы не слиплись соседние фрагменты.
     let lead = text.match(/^\s*/)[0];
     const trail = text.match(/\s*$/)[0];
     let out = lookup(key);
+    // «3,024 over» в фразе про шаги и в карточке питания выглядят одинаково: смотрим на соседний текст.
+    const sm = key.match(/^([\d,]+) (over|under)$/);
+    const prev = node && (node.previousSibling || (node.parentElement && node.parentElement.previousSibling));
+    if (sm && prev && /(шаги:|steps came in)\s*$/.test(prev.nodeValue || '')) {
+      out = `на ${sm[1]} ${sm[2] === 'over' ? 'больше' : 'меньше'}`;
+    }
+    // С русской локалью дробные числа приходят как «55,7»; шаблоны написаны для «55.7».
+    if (out == null && /\d,\d{1,2}(?!\d)/.test(key)) {
+      out = lookup(key.replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2'));
+      if (out != null) out = out.replace(/(\d)\.(\d{1,2})(?!\d)/g, '$1,$2');
+    }
+    if (grouped) out = out == null ? out : out.replace(/(\d),(\d{3})(?!\d)/g, '$1\u00a0$2');
     if (out == null) {
       // Список «Настроить»: app.js берёт название графика вместе с текстом подсказки (i + пояснение).
       const mm = key.match(/^(.{3,90}?) i(?:\[|[A-ZА-ЯЁ0-9“"'(«])/);
@@ -1267,7 +1288,7 @@
     if (root.nodeType === Node.TEXT_NODE) {
       const el = root.parentElement;
       if (el && !el.closest(SKIP)) {
-        const out = tr(root.nodeValue);
+        const out = tr(root.nodeValue, root);
         if (out !== root.nodeValue) root.nodeValue = out;
       }
       return;
@@ -1287,7 +1308,7 @@
     const nodes = [];
     while (walker.nextNode()) nodes.push(walker.currentNode);
     for (const n of nodes) {
-      const out = tr(n.nodeValue);
+      const out = tr(n.nodeValue, n);
       if (out !== n.nodeValue) n.nodeValue = out;
     }
   }
@@ -1329,7 +1350,7 @@
     const btn = zh.cloneNode();
     btn.id = 'lang-btn-ru';
     btn.textContent = isRu ? 'EN' : 'RU';
-    btn.title = isRu ? 'Switch to English' : 'Русский язык';
+    btn.title = isRu ? 'Переключить на английский' : 'Switch to Russian';
     btn.setAttribute('aria-label', btn.title);
     btn.addEventListener('click', () => {
       try { localStorage.setItem(LANG_KEY, isRu ? 'en' : 'ru'); } catch (e) { /* приватный режим */ }
