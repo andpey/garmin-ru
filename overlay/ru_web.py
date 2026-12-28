@@ -27,29 +27,127 @@ ADDENDUM = (
 
 MEAL_ADDENDUM = (
     "\n\nLanguage and region: write the meal name, 'detail', the item names and 'notes' in Russian. "
-    "Keep 'tags' as short lower-case English words. Be realistic about portions for a Polish and "
-    "Eastern European diet: size portions and recipes for the dish's own cuisine instead of UK portions, "
-    "and give weights in grams. If several photos are attached they show ONE meal (different plates, "
-    "angles or packaging): never count the same dish twice. If a photo shows a package, jar or nutrition "
-    "table, use it ONLY as the per-100 g reference for the portion visible on the plate or named in the "
-    "user's text, and NEVER record the whole package unless the user says they ate all of it. "
+    "Keep 'tags' as short lower-case English words. Size portions and recipes for the dish's own "
+    "cuisine (a Polish and Eastern European diet unless the food is clearly from elsewhere) instead of "
+    "UK portions, and give weights in grams. If several photos are attached they show ONE meal (different plates, "
+    "angles or packaging): never count the same dish twice. If a photo shows a nutrition table or "
+    "package: for a single-serve item (a yoghurt cup, pot, bar, small bottle, sachet) assume the user ate "
+    "ALL of it, take its printed net weight and scale the per-100 g values to that weight, so the totals "
+    "are for the whole pack; for a multi-serving package (a jar, tub, large bottle, bag of something "
+    "shared) use the label ONLY as the per-100 g reference for the portion visible on the plate or "
+    "named in the user's text, and never record the whole package unless the user says they ate all of it. "
     "Do not leave out any item the user mentions or that is clearly visible, list a separate item "
     "(for example sliced ham next to a salad) as its own entry, and count sauces, dressings "
     "(mayonnaise, oil) and sugary drinks."
 )
 
 
+# Основа запроса — слова из бота, который считает нормально: модель сама решает по фото,
+# без «метода» и таблиц. Мы добавляем только то, что нужно приложению: название, состав по блюдам.
+PHOTO_CORE = (
+    "Оцени еду по фото. Будь реалистичен по порциям (польский/восточноевропейский рацион). "
+    "Если прикреплено несколько фото — это ОДИН приём пищи (разные тарелки, ракурсы или упаковки к нему), "
+    "НЕ дублируй одно и то же блюдо с разных фото. "
+    "Если пользователь описал застолье или вечеринку списком без точного веса — дай адекватную "
+    "реалистичную оценку порций. "
+    "Назови приём пищи в 2-6 слов, как в списке ('Вареники с соусом и салат'), полное описание "
+    "положи в 'detail', блюда — в 'items'."
+)
+
+TEXT_CORE = (
+    "Оцени еду по описанию пользователя. Будь реалистичен по порциям (польский/восточноевропейский "
+    "рацион). Используй порции, которые назвал пользователь; если веса нет, дай адекватную реалистичную "
+    "оценку порций. Если описание слишком расплывчатое, поставь confidence 'low'."
+)
+
+STRUCTURE_RULE = (
+    "\n\nДля КАЖДОГО блюда в 'items' укажи grams, kcal, protein_g, fat_g и carbs_g "
+    "(sugar_g и fibre_g, если можешь). Итоги будут суммой по блюдам. "
+    "Отдельные на тарелке соусы, гарниры и напитки записывай отдельными блюдами."
+)
+
+LABEL_MARK = "\n\nIf an image is a nutrition label"
+
+_ITEM_FIELDS = ("kcal", "protein_g", "fat_g", "carbs_g", "sugar_g", "fibre_g")
+
+
+def _widen_schemas(meals) -> None:
+    """Просим у модели ккал и БЖУ по каждому блюду, а не только общий итог одним числом."""
+    gem = meals._GEMINI_ESTIMATE_SCHEMA["properties"]["items"]["items"]
+    for f in _ITEM_FIELDS:
+        gem["properties"].setdefault(f, {"type": "NUMBER"})
+    gem["required"] = list(dict.fromkeys([*gem.get("required", []), "grams", "kcal"]))
+    tool = meals._ESTIMATE_TOOL["input_schema"]["properties"]["items"]["items"]
+    for f in _ITEM_FIELDS:
+        tool["properties"].setdefault(f, {"type": "number"})
+    tool["required"] = list(dict.fromkeys([*tool.get("required", []), "grams", "kcal"]))
+
+
+def _sum_items(meals, est: dict) -> dict:
+    """Итог = сумма по блюдам. Неполный перечень блюд не может занизить итог модели больше чем на 20%."""
+    items = est.get("items")
+    if not isinstance(items, list) or not items or not all(isinstance(i, dict) for i in items):
+        return est
+    kcal = [meals._clean_macro(i.get("kcal")) for i in items]
+    if any(k is None for k in kcal) or sum(kcal) <= 0:
+        return est
+    total = sum(kcal)
+    own = meals._clean_macro(est.get("kcal"))
+    if own is not None and total < 0.8 * own:
+        return est
+    est["kcal"] = round(total)
+    for f in _ITEM_FIELDS[1:]:
+        vals = [meals._clean_macro(i.get(f)) for i in items]
+        if all(v is not None for v in vals):
+            est[f] = round(sum(vals), 1)
+    notes = str(est.get("notes") or "").strip()
+    if "Ккал по блюдам" not in notes:
+        parts = ", ".join(f"{str(i.get('name') or '?').strip()} {round(k)}" for i, k in zip(items, kcal))
+        est["notes"] = f"{notes} Ккал по блюдам: {parts}.".strip()
+    return est
+
+
 def _patch_meals() -> None:
     """Оценка еды: русские названия и пояснения, порции по кухне блюда, а не британские."""
     import garmin_insights.insights.meals as meals
 
+    # Фразы автора, которые спорят с нашими правилами. Если автор их изменит, замена просто не сработает.
+    author_rules = (
+        ("Prefer typical UK portions when unsure and say what you were unsure of. ",
+         "When unsure about a portion, say what you were unsure of. "),
+        ("otherwise the per-100 g column, and scale to the amount the user says they ate if they give one.",
+         "otherwise the per-100 g column, and scale to the amount the user says they ate if they give one "
+         "(for a single-serve pack, to the whole pack)."),
+        ("where none is given assume a typical UK portion and say so in the notes.",
+         "where none is given assume a typical portion for the dish's cuisine and say so in the notes."),
+    )
     for name in ("_ESTIMATE_PROMPT", "_TEXT_ESTIMATE_PROMPT", "_PAGE_ESTIMATE_PROMPT"):
         text = getattr(meals, name, None)
-        if isinstance(text, str):
-            if MEAL_ADDENDUM not in text:
-                setattr(meals, name, text + MEAL_ADDENDUM)
-        else:
+        if not isinstance(text, str):
             raise RuntimeError(f"{name} не найден")
+        if name == "_ESTIMATE_PROMPT" and not text.startswith(PHOTO_CORE):
+            # своё начало, а правила чтения этикетки автора оставляем
+            tail = text[text.index(LABEL_MARK):] if LABEL_MARK in text else ""
+            text = PHOTO_CORE + tail
+            for before, after in author_rules:
+                text = text.replace(before, after)
+            text += STRUCTURE_RULE
+        elif name == "_TEXT_ESTIMATE_PROMPT" and not text.startswith(TEXT_CORE):
+            text = TEXT_CORE + STRUCTURE_RULE
+        elif name == "_PAGE_ESTIMATE_PROMPT":
+            for before, after in author_rules:
+                text = text.replace(before, after)
+        if MEAL_ADDENDUM not in text:
+            text += MEAL_ADDENDUM
+        setattr(meals, name, text)
+
+    # Калории по каждому блюду и итог как их сумма. Если автор изменит схему, это не должно ронять оценку.
+    try:
+        _widen_schemas(meals)
+        original_normalise = meals._normalise_estimate
+        meals._normalise_estimate = lambda est: _sum_items(meals, original_normalise(est))
+    except Exception as exc:
+        print(f"ru_web: не удалось включить расчёт по блюдам: {exc}", file=sys.stderr)
 
     # Текст из поля «Что» приложение подмешивает к фото одной фразой «The user adds:».
     # Делаем её требовательнее: всё названное в тексте должно попасть в состав отдельной строкой.
